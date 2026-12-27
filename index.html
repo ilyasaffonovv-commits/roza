@@ -165,7 +165,7 @@ const CONFIG = {
   name:    '♥',             // во что собираются буквы в конце: имя или сердце
   message: '',              // тёплая фраза под именем
   theme:   'rose',          // rose, pink, sunset, gold, green, ocean, blue, violet, neon, aurora, rainbow, white
-  figure:  'rose',          // rose, heart, tulips, butterfly, tree, cake, gamepad, car, rocket, crown
+  figure:  'rose',          // rose, heart, tulips, butterfly, tree, cake, gamepad, car, rocket, crown, snowman, globe, gift, bear, glasses, clock
   sample:  false,           // true: поверх подарка стоит «образец»
   bot:     'dlyatebya_roza_bot'        // имя бота без собаки, на него ведёт «сделать такой же»
 };
@@ -223,7 +223,7 @@ void main(){
   o=vec4(clamp(shade(d,N,vUV.x,vUV.y),.03,1.), vGold, vD, 1.);
 }`;
 const ring = (n, f) => Array.from({ length:n }, (_, i) => f(i, i/n*Math.PI*2)).flat();
-/* тон детали: 0 цвет темы, .5 зелень, .75 красный, 1 золото */
+/* тон детали: 0 цвет темы, .5 зелень, .75 красный, .85 алый, .94 снег, 1 золото */
 const FIGURES = {
   rose: { file:'rose.py', exit:0, leaf:0, pitch:.92, nod:.1, yaw:t => t*.3,
     vs:`
@@ -523,16 +523,260 @@ vec3 surf(float u, float v){
   return .1+.4*d;`,
     parts() { const b=TIME.bloom;
       return [1,-.44,.1,b, 4,0,0,b+.6, ...ring(5,(i,a)=>[0,a,0,b+.5+i*.2]), ...ring(5,(i,a)=>[2,a,0,b+1.7+i*.2]),
-        ...ring(10,(i,a)=>[3,a,i%2,b+2.4+i*.08]), ...ring(5,(i,a)=>[3,a,2,b+2.2+i*.12])]; } }
+        ...ring(10,(i,a)=>[3,a,i%2,b+2.4+i*.08]), ...ring(5,(i,a)=>[3,a,2,b+2.2+i*.12])]; } },
+
+  snowman: { file:'snowman.py', tints:true, exit:3, leaf:2, pitch:.14, nod:.04, yaw:t => .5*Math.sin(t*.75),
+    vs:`
+float tone(){ return pet.x<.5?.94:pet.x<2.5?0.:pet.x<3.5?1.:pet.x<5.5?.5:pet.x<6.5?.85:pet.x<8.5?.94:0.; }
+vec3 on(float a,float b,vec3 c,float r){ return c+r*vec3(sin(a)*cos(b),-cos(a)*cos(b),sin(b)); }
+vec3 surf(float u, float v){
+  float t=T-pet.w, g=pop(t/.8), a=u*2.*PI, q=v*.5+.5, n=pet.y; vec3 p, H=vec3(0.,0.,.5), M=vec3(0.,0.,.06);
+  if(pet.x<.5){                                  // три снежных кома падают друг на друга
+    vec3 c=n<.5?vec3(0.,0.,-.5):n<1.5?M:H; float r=n<.5?.5:n<1.5?.375:.29;
+    p=ball(u,v,c,vec3(r,r,r*.95)*g); p.z+=(1.-ease(t/.45))*.7;
+  } else if(pet.x<1.5) p=ball(u,v,on(n,pet.z,H,.272),vec3(pet.x>1.1?.029:.044)*g);          // глаза и улыбка
+  else if(pet.x<2.5) p=ball(u,v,on(n,pet.z,M,.36),vec3(.042)*g);            // пуговицы
+  else if(pet.x<3.5){ vec3 c=on(0.,-.04,H,.25); p=c+vec3(.066*(1.-u)*cos(v*PI),-.27*u,.066*(1.-u)*sin(v*PI)+.03*u)*g; }   // морковка
+  else if(pet.x<4.5) p=vec3((.265+.06*cos(v*PI))*cos(a),(.255+.06*cos(v*PI))*sin(a),.285+.062*sin(v*PI)+.02*cos(a*3.))*vec3(g,g,1.);   // шарф
+  else if(pet.x<5.5){ float s=n; p=vec3(.13+s*.05+v*.066,-.33-.085*sin(u*2.6)-.02*s,.27-.37*u*g); p.x+=.05*u*u*sin(T*2.2+s); p.xz=(p.xz-vec2(.15,.27))*g+vec2(.15,.27); }
+  else if(pet.x<6.5){ float r=.275*pow(1.-u,.8)+.012; p=vec3(r*cos(v*PI)+.3*u*u*u,r*sin(v*PI),.66+.44*u-.2*u*u*u*u); p=vec3(0.,0.,.66)+(p-vec3(0.,0.,.66))*g; }   // колпак
+  else if(pet.x<7.5) p=vec3((.262+.062*cos(v*PI))*cos(a),(.262+.062*cos(v*PI))*sin(a),.675+.058*sin(v*PI))*vec3(g,g,1.);
+  else if(pet.x<8.5) p=ball(u,v,vec3(.31,0.,.9),vec3(.078)*g);
+  else {                                         // руки-веточки, правая машет
+    float s=n, w=s>0.?.55+.42*sin(T*5.)*smoothstep(2.6,3.2,T):-.12, k=pet.z; vec2 d=vec2(cos(w),sin(w)); vec3 b=vec3(s*.33,-.02,.13);
+    if(k<.5) p=tube(u,v,b,b+vec3(s*d.x*.44,0.,d.y*.44)*g,.026);
+    else { float e=w+(k<1.5?.75:-.65); vec3 m=b+vec3(s*d.x*.31,0.,d.y*.31)*g; p=tube(u,v,m,m+vec3(s*cos(e)*.15,0.,sin(e)*.15)*g,.02); }
+  }
+  p.x+=.03*sin(T*1.5)*(p.z+1.); p.xy=rot(p.xy,yaw); p.z-=.06; return p*.95;
+}`,
+    fs:`float e=1.-N.z;
+  if(vPet.x<.5) return .34+.72*pow(d,.85)+.1*e*e*e+.05*sin(u*90.)*sin(v*41.);
+  if(vPet.x<2.5) return .03+.7*pow(d,24.);
+  if(vPet.x<3.5) return .5+.5*d+.1*sin(u*34.);
+  if(vPet.x<4.5) return .28+.5*d+.24*step(0.,sin(u*63.));
+  if(vPet.x<5.5) return u>.86?.95*step(0.,sin(v*13.)):.36+.4*d+.24*step(0.,sin(u*22.));
+  if(vPet.x<6.5) return .24+.55*d+.3*pow(d,8.);
+  if(vPet.x<8.5) return .82+.3*d;
+  return .34+.35*d;`,
+    parts() { const b=TIME.bloom, out=[0,0,0,b, 0,1,0,b+.5, 0,2,0,b+1];
+      out.push(1,-.4,.2,b+1.8, 1,.4,.2,b+1.95, 3,0,0,b+2.1);
+      for (let i=-2;i<=2;i++) out.push(1.2,i*.21,-.44+i*i*.06,b+2.2+i*.05);
+      for (let i=0;i<3;i++) out.push(2,0,.5-i*.42,b+1.7+i*.15);
+      out.push(4,0,0,b+1.6, 5,0,0,b+1.9, 5,1,0,b+2, 6,0,0,b+2.4, 7,0,0,b+2.4, 8,0,0,b+2.8);
+      for (const s of [-1,1]) for (let k=0;k<3;k++) out.push(9,s,k,b+1.4+k*.12);
+      return out; } },
+
+  globe: { file:'snowglobe.py', tints:true, exit:3, leaf:2, pitch:.2, nod:.04, yaw:t => t*.42,
+    vs:`
+float hh(float n){ return fract(sin(n*12.9898+4.1)*4375.85); }
+float tone(){ return pet.x<.5?0.:pet.x<1.5?.94:pet.x<2.5?.5:pet.x<3.5?(pet.z<.5?1.:.85):pet.x<4.5?1.:pet.x<5.5?.94:pet.x<6.5?1.:0.; }
+vec3 surf(float u, float v){
+  float t=T-pet.w, g=pop(t/.9), a=u*2.*PI, q=v*.5+.5; vec3 p, C=vec3(0.,0.,.2);
+  if(pet.x<.5) p=ball(u,v,C,vec3(.8*g));                                    // стекло
+  else if(pet.x<1.5) { float k=.62*q, h=-.27+.045*sin(a*2.)*q*(1.-q)*4.+.07*(1.-q*q); p=vec3(k*cos(a),k*sin(a),mix(-.5,h,min(g,1.))); }     // сугроб
+  else if(pet.x<2.5){ float n=pet.z, z=-.12+n*.215, r=(.37-.095*n)*q*g*(1.-.13*abs(sin(a*4.+n))*q); p=vec3(r*cos(a),r*sin(a),z+.3*(1.-q)*g-.04*q*q); }
+  else if(pet.x<3.5){ float n=floor(pet.y), b=pet.y*6.283*3.7, r=.35-.095*n; p=ball(u,v,vec3(r*cos(b),r*sin(b),-.155+n*.215),vec3(.036*g)); }
+  else if(pet.x<4.5){ float b=v*PI, k=.125*u*mix(.4,1.,pow(abs(cos(b*2.5)),2.6))*g; p=vec3(k*sin(b),-.02*(1.-u),.68+k*cos(b)); p.xy=rot(p.xy,-yaw+.5*sin(T)); }
+  else if(pet.x<5.5){                                                        // снег кружит внутри
+    float h=hh(pet.y), k=hh(pet.y+70.), s=T*(.25+.5*hh(pet.y+31.))+6.283*hh(pet.y+13.), z=fract(k-T*(.08+.08*h)+.8*smoothstep(3.1,3.9,T)*h);
+    float zz=-.2+z*.98, R=sqrt(max(.52-(zz-.2)*(zz-.2),0.))*(.3+.66*sqrt(h));
+    p=ball(u,v,vec3(R*cos(s),R*sin(s),zz),vec3(.02+.012*k)*smoothstep(0.,.6,t));
+  } else if(pet.x<6.5){ float r=.6+.05*sin(q*PI); p=vec3(r*cos(a),r*sin(a),mix(-.52,-.38,q))*vec3(g,g,1.); }                                       // золотой ободок
+  else if(pet.x<7.5){ float r=mix(.76,.6,pow(q,.6))+.02*sin(q*PI*3.); p=vec3(r*cos(a),r*sin(a),mix(-.94,-.5,q))*vec3(min(g,1.),min(g,1.),1.); }
+  else { p=vec3(q*.76*cos(a),q*.76*sin(a),-.94); }
+  float sh=exp(-pow((T-3.4)*1.7,2.))*sin(T*19.);                               // кто-то встряхнул шар
+  p.xy=rot(p.xy,yaw); p.xz=rot(p.xz,.1*sh); p.x+=.035*sh; return p*.98;
+}`,
+    fs:`float e=1.-N.z;
+  if(vPet.x<.5){ float shine=smoothstep(.05,.0,abs(length(N.xy-vec2(-.05,.02))-.74))*smoothstep(.72,.95,dot(normalize(N.xy+1e-4),normalize(vec2(-.8,.62))));
+    float spot=1.-smoothstep(.05,.085,length(N.xy-vec2(.5,-.52))); float rim=smoothstep(.66,.8,e);
+    if(max(max(rim,shine),spot)<.4) discard; return max(rim*(.5+.5*d+.15*N.y),max(shine,spot*.8)); }
+  if(vPet.x<1.5) return .68+.4*d+.08*sin(u*60.)*sin(v*30.);
+  if(vPet.x<2.5){ float q=v*.5+.5; return mix(.14+.55*d*(.4+.6*q),1.05,smoothstep(.83,.93,q)*.8); }
+  if(vPet.x<3.5) return .45+.5*d+.2*sin(T*4.+vPet.y*9.);
+  if(vPet.x<4.5) return .85+.15*sin(T*4.);
+  if(vPet.x<5.5) return 1.;
+  if(vPet.x<6.5) return .4+.5*d+.4*pow(d,10.);
+  if(vPet.x<7.5) return .18+.5*d+.4*pow(d,10.)+.16*step(.6,sin(u*75.4));
+  return .1;`,
+    parts() { const b=TIME.bloom, out=[7,0,0,b, 8,0,0,b, 6,0,0,b+.4, 1,0,0,b+.7];
+      for (let n=0;n<3;n++) out.push(2,0,n,b+1+n*.25);
+      for (let i=0;i<15;i++) out.push(3,(i%3)+i/15*.99,i%2,b+1.9+i*.06);
+      out.push(4,0,0,b+2.1, 0,0,0,b+1.7); for (let i=0;i<64;i++) out.push(5,i,0,b+2.3+(i%9)*.07);
+      return out; } },
+
+  gift: { file:'gift.py', tints:true, exit:2, leaf:3, pitch:.4, nod:.04, yaw:t => .55+.38*Math.sin(t*.6),
+    vs:`
+float hh(float n){ return fract(sin(n*12.9898+4.1)*4375.85); }
+float tone(){ return pet.x<2.5?0.:pet.x<6.5?1.:pet.x<7.5?.85:pet.x<8.5?1.:pet.z<.5?.5:pet.z<1.5?.94:0.; }
+float open(){ return pop((T-3.3)/.9)*step(3.3,T); }
+vec3 side(vec3 p){ p.xy=rot(p.xy,pet.y*PI*.5); return p; }
+vec3 lid(vec3 p){                                // крышка подпрыгивает и откидывается
+  float k=open(), hop=exp(-pow((T-2.95)*7.,2.))*.05; p.z+=hop; p.yz=rot(p.yz,-.62*k); p.xz=rot(p.xz,.16*k); p+=vec3(0.,.28,.72)*k; p.z+=.03*sin(T*2.2)*k; return p; }
+vec3 surf(float u, float v){
+  float t=T-pet.w, g=pop(t/.8), s=2.*u-1., q=v*.5+.5, A=.56, B=.61, zt=.0; vec3 p;
+  float fly=max(T-3.35-pet.w,0.);
+  if(pet.x<.5) p=side(vec3(s*A,-A,mix(-.92,zt,q)));                          // стенка
+  else if(pet.x<1.5) p=lid(side(vec3(s*B,-B,mix(-.06,.14,q))));             // борт крышки
+  else if(pet.x<2.5) p=pet.z<.5?lid(vec3(s*B,v*B,.14)):vec3(s*A,v*A,-.35);
+  else if(pet.x<3.5) p=side(vec3(s*.105,-A-.014,mix(-.92,zt,q)));           // лента
+  else if(pet.x<4.5) p=lid(side(vec3(s*.105,-B-.014,mix(-.06,.15,q))));
+  else if(pet.x<5.5) p=lid(pet.z<.5?vec3(s*.105,v*B,.155):vec3(s*B,v*.105,.156));
+  else if(pet.x<6.5){                                                        // бант
+    if(pet.z>1.5) p=ball(u,v,vec3(0.,0.,.21),vec3(.085,.085,.075));
+    else if(pet.z>.5){ float h=pet.y; p=vec3(h*(.05+.36*u),-.1-.2*u+v*.06*(1.+.6*u),.2-.03*u+.05*sin(u*5.)); }
+    else { float a=u*2.*PI, h=pet.y; p=vec3(h*.2*(1.-cos(a)),v*.105*(.55+.45*sin(a*.5))-.02,.2+.19*sin(a)*sin(a*.5)+.06*(1.-cos(a))); }
+    p=vec3(0.,0.,.15)+(p-vec3(0.,0.,.15))*g; p=lid(p);
+  } else {                                       // из коробки вылетают сердца, звёзды и шарики
+    float n=pet.y, a=n*2.399+.4, up=1.-exp(-2.4*fly), R=(.1+.56*sqrt(hh(n)))*up, z=-.34+(.46+.92*hh(n+40.))*up+.05*sin(T*2.+n*2.);
+    vec3 c=vec3(R*cos(a+T*.25),R*sin(a+T*.25)-.1*up,z); float k=smoothstep(0.,.35,fly), w=T*1.6+n; vec3 o;
+    if(pet.x<7.5){ float b=(u)*2.*PI, y=v*PI*.5, sn=sin(b), c0=pow(max(cos(y),0.),.8); o=vec3(16.*sn*sn*sn*c0,sin(y)*7.,(13.*cos(b)-5.*cos(2.*b)-2.*cos(3.*b)-cos(4.*b))*c0)/17.*(.11+.06*hh(n+9.)); }
+    else if(pet.x<8.5){ float b=v*PI, r=(.13+.06*hh(n+9.))*u*mix(.42,1.,pow(abs(cos(b*2.5)),2.6)); o=vec3(r*sin(b),-.035*(1.-u),r*cos(b)); }
+    else o=ball(u,v,vec3(0.),vec3(.085));
+    o.xy=rot(o.xy,.6*sin(w)-yaw); p=c+o*k; if(fly<=0.) p=vec3(0.,0.,-.6);
+  }
+  if(pet.x<5.5) p=vec3(0.,0.,-.92)+(p-vec3(0.,0.,-.92))*vec3(min(g,1.02),min(g,1.02),g);
+  p.xy=rot(p.xy,yaw); p.z+=.06; return p*.9;
+}`,
+    fs:`float e=1.-N.z;
+  if(vPet.x<.5) return .12+.5*pow(d,1.1)+.1*(v*.5+.5)+.2*step(.75,sin((u*2.-1.)*15.)*sin(v*12.));
+  if(vPet.x<1.5) return .2+.55*d+.1*smoothstep(.6,.9,v);
+  if(vPet.x<2.5) return vPet.z<.5?.24+.48*d:.05;
+  if(vPet.x<5.5) return .72+.5*d;
+  if(vPet.x<6.5) return .6+.6*d+.35*pow(d,8.);
+  if(vPet.x<7.5) return .25+.6*d+.4*pow(d,10.);
+  if(vPet.x<8.5) return .8+.2*sin(T*4.+vPet.y);
+  return .3+.5*d+.5*pow(d,12.);`,
+    parts() { const b=TIME.bloom, out=[]; for (let i=0;i<4;i++) out.push(0,i,0,b, 3,i,0,b+.35, 1,i,0,b+.7, 4,i,0,b+.95);
+      out.push(2,0,0,b+.7, 2,0,1,b, 5,0,0,b+.95, 5,0,1,b+.95);
+      for (const s of [-1,1]) out.push(6,s,0,b+1.4, 6,s,1,b+1.6); out.push(6,0,2,b+1.7);
+      for (let i=0;i<18;i++) out.push([7,8,9][i%3],i,(i/3|0)%3,i*.075);
+      return out; } },
+
+  bear: { file:'bear.py', tints:true, exit:1, leaf:1, pitch:.12, nod:.05, yaw:t => .42*Math.sin(t*.7),
+    vs:`
+float tone(){ return pet.x>2.5&&pet.x<3.5?.85:0.; }
+float beat(){ float k=fract(T*.92); return exp(-pow((k-.12)*11.,2.))+.55*exp(-pow((k-.36)*11.,2.)); }
+vec3 surf(float u, float v){
+  float t=T-pet.w, g=pop(t/.8), s=pet.y, n=pet.z; vec3 p, c, r;
+  if(pet.x<.5){                                  // мех: туловище, голова, уши, лапы
+    if(n<.5){ c=vec3(0.,.04,-.4); r=vec3(.43,.36,.46); }
+    else if(n<1.5){ c=vec3(0.,0.,.38); r=vec3(.45,.37,.39); }
+    else if(n<2.5){ c=vec3(s*.34,.04,.7); r=vec3(.165,.09,.165); }
+    else if(n<3.5){ c=vec3(s*.33,-.38,-.72); r=vec3(.19,.27,.2); }
+    else { c=vec3(s*.37,-.28,-.2); r=vec3(.15,.27,.14); }
+    p=ball(u,v,vec3(0.),r);
+    if(n>3.5){ p.yz=rot(p.yz,.35); p.xy=rot(p.xy,s*.6); }
+    p=c+p*g;
+  } else if(pet.x<1.5){                          // светлое: мордочка, ушки, пятки
+    if(n<.5){ c=vec3(0.,-.32,.29); r=vec3(.2,.13,.145); }
+    else if(n<1.5){ c=vec3(s*.34,-.035,.7); r=vec3(.1,.035,.1); }
+    else { c=vec3(s*.34,-.62,-.71); r=vec3(.115,.045,.12); }
+    p=ball(u,v,c,r*g);
+  } else if(pet.x<2.5){                          // глаза, нос, улыбка
+    float blink=1.-.9*exp(-pow((fract(T*.31)-.5)*34.,2.));
+    if(n<.5) p=ball(u,v,vec3(s*.17,-.335,.46),vec3(.048,.04,.056*blink)*g);
+    else if(n<1.5) p=ball(u,v,vec3(0.,-.45,.355),vec3(.068,.04,.048)*g);
+    else { float a=u*PI; p=vec3(s*(.045-.045*cos(a)),-.452+.02*u,.27-.045*sin(a))+.013*vec3(cos(v*PI),0.,sin(v*PI)); p=mix(vec3(0.,-.45,.27),p,min(g,1.)); }
+  } else {                                       // сердце в лапах
+    float a=u*2.*PI, b=v*PI*.5, k=pow(max(cos(b),0.),.8), sn=sin(a);
+    vec2 h=vec2(16.*sn*sn*sn,13.*cos(a)-5.*cos(2.*a)-2.*cos(3.*a)-cos(4.*a)+1.5)/17.;
+    p=vec3(0.,-.56,-.3)+vec3(h.x*k,sin(b)*.42,h.y*k)*.33*g*(1.+.1*beat());
+  }
+  float up=smoothstep(-.1,.3,p.z); p.xz=rot(p.xz,.07*sin(T*1.4)*up); p.xy=rot(p.xy,yaw+.12*sin(T*.9)*up); return p*vec3(1.,1.,1.+.012*sin(T*2.))*1.02;
+}`,
+    fs:`float e=1.-N.z;
+  if(vPet.x<.5) return .15+.5*pow(d,1.05)+.12*e*e+.055*sin(u*83.+v*19.)*sin(v*47.-u*31.);
+  if(vPet.x<1.5) return .62+.36*d;
+  if(vPet.x<2.5) return .03+.9*pow(d,26.);
+  return .25+.6*d+.4*pow(d,12.);`,
+    parts() { const b=TIME.bloom, out=[0,0,0,b, 0,0,1,b+.4];
+      for (const s of [-1,1]) out.push(0,s,2,b+.9, 0,s,3,b+.7, 0,s,4,b+1.6, 1,s,1,b+1.2, 1,s,2,b+1.1, 2,s,0,b+1.5, 2,s,2,b+1.7);
+      out.push(1,0,0,b+1.1, 2,0,1,b+1.5, 3,0,0,b+2.1); return out; } },
+
+  glasses: { file:'champagne.py', tints:true, exit:2, leaf:3, pitch:.2, nod:.04, yaw:t => .34*Math.sin(t*.6),
+    vs:`
+float hh(float n){ return fract(sin(n*12.9898+4.1)*4375.85); }
+float tone(){ return pet.x<.5?0.:pet.x<1.5?0.:pet.x<2.5?1.:pet.x<3.5?0.:1.; }
+float away(){ float k=T-3.; return k<0.?ease(-k*.9)*.3:.17*pow(abs(sin(PI*k/2.2)),.75); }      // расходятся и снова чокаются
+float bowl(float q){ return .235*pow(max(sin(PI*(.045+.6*q)),0.),.62); }
+float lean(){ return .225-.6*away(); }
+vec3 place(vec3 p,float s){ p.z+=.9; p.xz=rot(p.xz,s*lean()); p.z-=.9; p.x+=s*(.6+away()*.32); return p; }
+float level(){ return .74*ease((T-1.3)/1.5); }
+vec3 surf(float u, float v){
+  float t=T-pet.w, g=pop(t/.8), a=u*2.*PI, q=v*.5+.5, s=pet.y; vec3 p;
+  if(pet.x<.5){ float r=bowl(q)*min(g,1.1); p=vec3(r*cos(a),r*sin(a),-.12+1.*q*min(g,1.)); }                            // стекло
+  else if(pet.x<1.5){                                                                                        // ножка и донышко
+    float z=q<.3?0.:(q-.3)/.7, r=q<.3?.27*sin(q/.3*PI*.5+.0)*1.:.022+.25*exp(-z*16.)+.03*exp(-(1.-z)*9.);
+    if(q<.3){ r=.272*q/.3; p=vec3(r*cos(a),r*sin(a),-.9); } else p=vec3(r*cos(a),r*sin(a),-.88+.78*z);
+    p.z=-.9+(p.z+.9)*min(g,1.); p.xy*=g;
+  } else if(pet.x<2.5){                                                                                      // шампанское
+    float L=level(), k=min(q/.82,1.), z=.03+k*L, r=bowl(z)*.9; if(q>.82) r*=(1.-q)/.18;
+    p=vec3(r*cos(a),r*sin(a),-.12+z); float slosh=.35*exp(-fract((T-3.)/2.2)*3.)*sin(T*14.)*step(3.,T); p.z+=k*(slosh*.2-s*tan(lean()))*p.x;
+  } else if(pet.x<3.5){                                                                                      // пузырьки
+    float n=pet.z, h=hh(n), z=.05+fract(h+T*(.3+.3*hh(n+50.)))*level()*1.02, r=bowl(z)*.86, b=6.283*hh(n+20.);
+    p=ball(u,v,vec3(r*cos(b),r*sin(b)-.012,-.12+z),vec3(.016+.01*h)*smoothstep(1.6,2.2,T));
+  } else {                                                                                                   // брызги, когда чокнулись
+    float n=pet.z, k=fract((T-3.)/2.2)*2.2, h=hh(n+3.), a2=mix(.2,2.94,h), sp=.45+.95*hh(n+60.), on=step(3.,T)*(1.-smoothstep(.55,.95,k));
+    vec3 c=vec3(cos(a2)*sp*(.08+k),-.1+.7*(hh(n+90.)-.5)*k,.9+sin(a2)*sp*(.08+k)*1.1-1.5*k*k);
+    p=ball(u,v,c,vec3((.022+.03*hh(n+7.))*on)); p.xy=rot(p.xy,yaw); p.z-=.05; return p;
+  }
+  p=place(p,s); p.xy=rot(p.xy,yaw); p.z-=.05; return p;
+}`,
+    fs:`float e=1.-N.z, q=v*.5+.5;
+  if(vPet.x<.5){ float rim=smoothstep(.6,.78,e), lip=smoothstep(.955,.975,q), sh=smoothstep(.72,.8,d)*(1.-smoothstep(.86,.9,d))*step(.3,q)*step(q,.9);
+    if(max(max(rim,lip),sh)<.45) discard; return .55+.45*max(lip,sh)+.25*d; }
+  if(vPet.x<1.5) return .3+.55*d+.4*pow(d,8.);
+  if(vPet.x<2.5) return q>.82?1.:.42+.42*q+.35*d;
+  if(vPet.x<3.5) return 1.;
+  return 1.;`,
+    parts() { const b=TIME.bloom, out=[]; for (const s of [-1,1]) { out.push(1,s,0,b, 0,s,0,b+.4, 2,s,0,b+1); for (let i=0;i<16;i++) out.push(3,s,i+(s>0?20:0),b); }
+      for (let i=0;i<22;i++) out.push(4,0,i,b); return out; } },
+
+  clock: { file:'midnight.py', tints:true, exit:1, leaf:3, pitch:.08, nod:.05, yaw:t => .4*Math.sin(t*.7),
+    vs:`
+float tone(){ return pet.x<.5?1.:pet.x<1.5?0.:pet.x<2.5?0.:pet.x<3.5?0.:pet.x<4.5?.75:pet.x<5.5?1.:pet.x<6.5?0.:1.; }
+float turn(){ float k=clamp((T-1.6)/4.3,0.,1.); return 1.-k*k*(3.-2.*k); }       // стрелки идут к двенадцати
+float ring(){ return smoothstep(5.75,5.95,T); }                                  // полночь: звенит
+vec3 hand(float u,float v,float a,float L,float w,float y){ vec3 p=vec3(v*w*(1.-.55*u),y,-.09+u*(L+.09)); p.xz=rot(p.xz,-a); return p; }
+vec3 surf(float u, float v){
+  float t=T-pet.w, g=pop(t/.8), a=u*2.*PI, q=v*.5+.5, R=.7; vec3 p;
+  if(pet.x<.5) p=vec3((R+.075*cos(v*PI))*cos(a),-.02+.17*sin(v*PI),(R+.075*cos(v*PI))*sin(a))*g;     // золотой обод
+  else if(pet.x<1.5) p=pet.z<.5?vec3(q*R*cos(a),-.1,q*R*sin(a))*g:vec3(q*R*cos(a),.02+.2*sqrt(max(1.-q*q,0.)),q*R*sin(a))*g;
+  else if(pet.x<2.5){ float big=pet.z; p=vec3(v*(big>.5?.03:.016),-.125,mix(big>.5?.46:.53,.605,u)); p.xz=rot(p.xz,-pet.y); p.xz*=min(g,1.); }
+  else if(pet.x<3.5) p=pet.z<.5?hand(u,v,-turn()*PI*.5,.33,.05*min(g,1.),-.15):hand(u,v,-turn()*PI*6.,.51,.034*min(g,1.),-.17);
+  else if(pet.x<4.5) p=pet.z<.5?hand(u,v,floor(T*4.)*.5236+pop(fract(T*4.)*2.)*.5236,.55,.014*min(g,1.),-.19):ball(u,v,vec3(0.,-.19,0.),vec3(.05,.03,.05)*g);
+  else if(pet.x<5.5){                            // два звонка
+    float s=pet.y; float b=q*PI*.5; p=vec3(.27*sin(b)*cos(a),.27*sin(b)*sin(a),.22*cos(b))*g; if(pet.z>.5) p=ball(u,v,vec3(0.,0.,.235),vec3(.045)*g);
+    p.xz=rot(p.xz,-s*(.62+.1*ring()*sin(T*70.+s))); p+=vec3(s*.44,0.,.78);
+  } else if(pet.x<6.5){ float s=pet.y; p=tube(u,v,vec3(s*.42,0.,-.6),vec3(s*.6,0.,-.6-.36*min(g,1.)),.055); }  // ножки
+  else { float w=.34*sin(T*46.)*ring(); if(pet.z<.5) p=tube(u,v,vec3(0.,0.,.72),vec3(0.,0.,.72+.27*min(g,1.)),.024); else p=ball(u,v,vec3(0.,0.,1.),vec3(.085,.06,.06)*g); p.z-=.72; p.xz=rot(p.xz,w); p.z+=.72; }
+  float r=ring(); p.xz=rot(p.xz,.06*sin(T*58.)*r+.03*sin(T*1.3)*(1.-r)); p.x+=.018*sin(T*71.)*r; p.xy=rot(p.xy,yaw); return p*.92+vec3(0.,0.,-.06);
+}`,
+    fs:`float e=1.-N.z, q=v*.5+.5;
+  if(vPet.x<.5) return .28+.52*d+.45*pow(d,9.);
+  if(vPet.x<1.5) return vPet.z<.5?.8+.22*(1.-q)-.25*smoothstep(.9,1.,q):.2+.5*d;
+  if(vPet.x<2.5) return .06;
+  if(vPet.x<3.5) return .03;
+  if(vPet.x<4.5) return .35+.3*d;
+  if(vPet.x<5.5) return .25+.55*d+.5*pow(d,9.);
+  if(vPet.x<6.5) return .3+.5*d;
+  return .4+.5*d;`,
+    parts() { const b=TIME.bloom, out=[0,0,0,b, 1,0,0,b+.2, 1,0,1,b+.2];
+      for (let i=0;i<12;i++) out.push(2,i*Math.PI/6,i%3?0:1,b+.8+i*.07);
+      out.push(3,0,0,b+1, 3,0,1,b+1.1, 4,0,0,b+1.2, 4,0,1,b+1.2, 7,0,0,b+1.5, 7,0,1,b+1.7);
+      for (const s of [-1,1]) out.push(5,s,0,b+1.2, 5,s,1,b+1.5, 6,s,0,b+.6);
+      return out; } }
 };
 
 /* Подарок приезжает в ссылке: ?d=... или startapp у бота. Внутри [имя, слово, фраза, цвет, надпись, фигура, печать] */
 const SEAL = 'bukvy-2612';    // такая же строка стоит в bot.py: без верной печати подарок показывается как образец
 function seal(parts) { let n=2166136261; for (const b of new TextEncoder().encode(JSON.stringify(parts)+SEAL)) n=Math.imul(n^b,16777619); return (n>>>0).toString(36); }
 /* Короткая запись для ссылки в чате: фигура, цвет и фраза номерами, потом печать, имя и своя фраза. Списки в том же порядке, что в bot.py */
-const SHORT = { figures:['rose','heart','tulips','butterfly','tree','cake','gamepad','car','rocket','crown'], themes:['rose','pink','gold','green','blue','violet','sunset','ocean','neon','aurora','rainbow','white'],
+const SHORT = { figures:['rose','heart','tulips','butterfly','tree','cake','gamepad','car','rocket','crown','snowman','globe','gift','bear','glasses','clock'], themes:['rose','pink','gold','green','blue','violet','sunset','ocean','neon','aurora','rainbow','white'],
   phrases:['Просто хочу, чтобы ты сегодня улыбнулась','Ты у меня самая лучшая','Я по тебе скучаю','Спасибо, что ты есть','С днём рождения! Загадывай желание','С Новым годом! Пусть он будет наш','Люблю тебя',
-    'Просто хочу, чтобы ты сегодня улыбнулся','Ты у меня самый лучший','Горжусь тобой','С тобой мне спокойно','Удачи сегодня, я в тебя верю'] };
+    'Просто хочу, чтобы ты сегодня улыбнулся','Ты у меня самый лучший','Горжусь тобой','С тобой мне спокойно','Удачи сегодня, я в тебя верю',
+    'С Новым годом! Ты моё главное чудо','Пусть в новом году сбудется всё, что ты загадаешь'] };
 function unpack(b) {
   const text = new TextDecoder(b[0]&1 ? 'utf-8' : 'windows-1251').decode(b.slice(6)).split('\0'), n = b[1]&15;
   return [text[0], 'для тебя ', n===15 ? text[1] : n ? SHORT.phrases[n-1] : '', SHORT.themes[b[1]>>4], 'для тебя:', SHORT.figures[b[0]>>1],
@@ -666,7 +910,8 @@ void main(){
   vec4 s=vec4(0.); float dn=1., tn=0.;
   for(int i=0;i<4;i++){ vec4 a=texelFetch(tex,g*2+ivec2(i&1,i>>1),0); s+=vec4(a.rgb*a.a,a.a); if(a.a>0.){ dn=min(dn,a.b); tn=max(tn,a.g); } }
   if(s.a<.5){ gl_Position=vec4(3.); gl_PointSize=1.; return; }
-  s.rgb/=s.a; float shadow=0.;
+  s.rgb/=s.a; const bool fresh=${!!FIG.tints};   // алый и снег есть только у новогодних
+  float shadow=0.;
   if(mode==0) for(int i=0;i<8;i++){                       // тень там, где лепесток перекрыт соседним
     ivec2 k=ivec2(i%2==0?2:4,0); int m=i/2; k=m==0?k:m==1?-k:m==2?k.yx:-k.yx;
     vec4 a=texelFetch(tex,clamp(g*2+k,ivec2(0),grid*2-1),0); if(a.a>0.) shadow+=smoothstep(.025,.12,s.b-a.b)*.17; }
@@ -692,8 +937,10 @@ void main(){
   float v=s.r*(1.-min(shadow,.72));
   if(mode==1) tn=0.;
   float k=clamp(.5+(x-.5)*(mode==1?1.:1.05)+(mode==1?0.:.42*(.5-(id.y+.5)/float(grid.y)))+.05*sin(now*.9+id.y*.06),0.,1.);
-  vec3 own=tn<.35?vivid(ramp2(v,k),1.18)*(.86+.55*v):tn<.65?mix(vec3(.0,.2,.07),vec3(.42,1.,.42),v)*1.1:tn<.88?mix(vec3(.3,.0,.04),vec3(1.,.42,.4),v)*1.1:vec3(1.,.64,.16)*(.7+.6*v);
-  col=own; under=tn<.35?mix(col*.34, dye(1,k)*(.14+.8*v), .64):own*.42;
+  vec3 own=tn<.35?vivid(ramp2(v,k),1.18)*(.86+.55*v):tn<.65?mix(vec3(.0,.2,.07),vec3(.42,1.,.42),v)*1.1:tn<(fresh?.8:.88)?mix(vec3(.3,.0,.04),vec3(1.,.42,.4),v)*1.1
+    :tn<.9&&fresh?mix(vec3(.3,.0,.03),vec3(1.,.07,.16),min(v*1.45,1.))+vec3(.1,.6,.55)*smoothstep(.72,1.,v)
+    :tn<.97&&fresh?mix(vec3(.16,.26,.62),vec3(1.,1.06,1.2),pow(min(v*1.2,1.),.8)):vec3(1.,.64,.16)*(.7+.6*v);
+  col=own; under=tn<.35?mix(col*.34, dye(1,k)*(.14+.8*v), .64):own*(fresh&&tn>.9&&tn<.97?.7:.42);
   al=a*min(s.a/3.,1.);
   glyph=int(mod(id.x+(float(grid.y)-id.y)*3., float(len)));
   pos+=off*unit;

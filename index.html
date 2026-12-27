@@ -28,6 +28,10 @@
   @media (max-height:480px) { .words { top:66% } .message { min-height:24px; max-width:620px; font-size:15px } .again { margin-top:6px; font-size:12px } }
   .more { position:fixed; left:50%; bottom:calc(26px + max(env(safe-area-inset-bottom,0px), var(--tg-safe-area-inset-bottom,0px))); transform:translateX(-50%); padding:11px 20px; border:1px solid rgba(255,255,255,.22); border-radius:99px; background:rgba(255,255,255,.07); color:var(--ink); font:500 14px/1 system-ui,sans-serif; text-decoration:none; white-space:nowrap; opacity:0; transition:opacity .9s; pointer-events:none }
   .more.on { opacity:.92; pointer-events:auto }
+  .wait { position:fixed; left:0; right:0; top:78%; text-align:center; pointer-events:none; padding:0 28px; opacity:0; transition:opacity .7s }
+  .wait.on { opacity:1 }
+  .wait b { display:block; font:400 18px/1.4 system-ui,sans-serif; white-space:pre-line } .wait i { display:block; margin-top:8px; font:400 13px/1.45 system-ui,sans-serif; opacity:.6 }
+  .flash { position:fixed; inset:0; pointer-events:none; opacity:0; background:radial-gradient(circle at 50% 40%,#fff 0,#fff3cf 35%,rgba(255,214,120,.5) 100%); z-index:2 }
   .sample { position:fixed; inset:0; pointer-events:none; opacity:.17; background-repeat:repeat; z-index:3 }
   .sample[hidden], .more[hidden] { display:none }
   .code { position:fixed; left:50%; bottom:0; width:min(100%,600px); height:max(196px,24.5%); transform:translateX(-50%); background:rgba(13,14,22,.86); border-top:1px solid rgba(255,255,255,.07); font:12px/20px var(--mono); overflow:hidden; transition:transform .9s cubic-bezier(.3,.7,.2,1); pointer-events:none }
@@ -50,6 +54,8 @@
 <div class="title"><span id="title"></span><i class="caret"></i></div>
 <div class="words"><div class="message" id="message"></div><div class="again" id="again">нажми, чтобы посмотреть ещё раз</div></div>
 <a class="more" id="more" hidden>сделать такой же подарок</a>
+<div class="wait" id="wait"><b></b><i></i></div>
+<div class="flash" id="flash"></div>
 <div class="sample" id="sample" hidden></div>
 <div class="code" id="code" aria-hidden="true"><div class="bar"><i></i><i></i><i></i><span><em id="file" style="font-style:normal">rose.py</em>: main()</span>×</div><div class="view"><div class="lines" id="lines"></div></div></div>
 
@@ -166,6 +172,7 @@ const CONFIG = {
   message: '',              // тёплая фраза под именем
   theme:   'rose',          // rose, pink, sunset, gold, green, ocean, blue, violet, neon, aurora, rainbow, white
   figure:  'rose',          // rose, heart, tulips, butterfly, tree, cake, gamepad, car, rocket, crown, snowman, globe, gift, bear, glasses, clock
+  opens:   0,               // когда откроется: сколько минут прошло с 1 января 2026 по часам получателя. 0: сразу
   sample:  false,           // true: поверх подарка стоит «образец»
   bot:     'dlyatebya_roza_bot'        // имя бота без собаки, на него ведёт «сделать такой же»
 };
@@ -778,9 +785,10 @@ const SHORT = { figures:['rose','heart','tulips','butterfly','tree','cake','game
     'Просто хочу, чтобы ты сегодня улыбнулся','Ты у меня самый лучший','Горжусь тобой','С тобой мне спокойно','Удачи сегодня, я в тебя верю',
     'С Новым годом! Ты моё главное чудо','Пусть в новом году сбудется всё, что ты загадаешь'] };
 function unpack(b) {
-  const text = new TextDecoder(b[0]&1 ? 'utf-8' : 'windows-1251').decode(b.slice(6)).split('\0'), n = b[1]&15;
-  return [text[0], 'для тебя ', n===15 ? text[1] : n ? SHORT.phrases[n-1] : '', SHORT.themes[b[1]>>4], 'для тебя:', SHORT.figures[b[0]>>1],
-    (((b[2]<<24)|(b[3]<<16)|(b[4]<<8)|b[5])>>>0).toString(36)];
+  const timer = b[0]>127;      // старший бит: у подарка есть таймер, время лежит в трёх байтах после печати
+  const text = new TextDecoder(b[0]&1 ? 'utf-8' : 'windows-1251').decode(b.slice(timer?9:6)).split('\0'), n = b[1]&15;
+  return [text[0], 'для тебя ', n===15 ? text[1] : n ? SHORT.phrases[n-1] : '', SHORT.themes[b[1]>>4], 'для тебя:', SHORT.figures[(b[0]&127)>>1],
+    (((b[2]<<24)|(b[3]<<16)|(b[4]<<8)|b[5])>>>0).toString(36), ...(timer ? [(b[6]<<16)|(b[7]<<8)|b[8]] : [])];
 }
 (function readGift() {
   const q = new URLSearchParams(location.search), h = new URLSearchParams(location.hash.slice(1));
@@ -797,11 +805,14 @@ function unpack(b) {
     if (Object.hasOwn(THEMES, a[3])) CONFIG.theme = a[3];
     if (text(4,40)) CONFIG.title = text(4,40);
     if (Object.hasOwn(FIGURES, a[5])) CONFIG.figure = a[5];
-    CONFIG.sample = a[6] !== seal(a.slice(0,6));
+    if (Number.isInteger(a[7]) && a[7]>0 && a[7]<2**24) CONFIG.opens = a[7];
+    CONFIG.sample = a[6] !== seal(CONFIG.opens ? [...a.slice(0,6),a[7]] : a.slice(0,6));
   } catch (e) { console.warn('Ссылка не читается, показываю пример'); }
 })();
 
 const FIG = FIGURES[CONFIG.figure];
+const OPENS = CONFIG.opens ? new Date(2026,0,1,0,CONFIG.opens) : null;     // по часам того, кто открывает: полночь у каждого своя
+const NEW_YEAR = OPENS && OPENS.getMonth()===0 && OPENS.getDate()===1 && !OPENS.getHours() && !OPENS.getMinutes();
 const $ = id => document.getElementById(id);
 const blend = THEMES[CONFIG.theme].length===12 ? 1 : THEMES[CONFIG.theme].length===7 ? 2 : 0;    // 1: перелив из двух цветов, 2: радуга
 const pair = c => blend===1 ? c.slice(6) : c.slice(0,6);
@@ -817,6 +828,7 @@ function setupTelegram() {
   if (tg.isVersionAtLeast('7.7')) tg.disableVerticalSwipes();
   if (tg.isVersionAtLeast('8.0') && !tg.isFullscreen) try { tg.requestFullscreen(); } catch (e) {}    // во весь экран: и телефон, и компьютер
 }
+const thud = kind => { const tg = window.Telegram && window.Telegram.WebApp; if (tg && tg.initData && tg.isVersionAtLeast('6.1')) tg.HapticFeedback.impactOccurred(kind); };
 const buzz = () => { const tg = window.Telegram && window.Telegram.WebApp; if (tg && tg.initData && tg.isVersionAtLeast('6.1')) tg.HapticFeedback.impactOccurred('light'); };
 addEventListener('load', setupTelegram);
 if (CONFIG.bot && !CONFIG.bot.includes('@@')) {
@@ -899,10 +911,10 @@ void main(){
   c+=(hash(gl_FragCoord.xy)-.5)/170.;
   o=vec4(c,1.);
 }`;
-const CELL_VS = `#version 300 es
+const CELL_VS = tints => `#version 300 es
 precision highp float;
 uniform sampler2D tex; uniform vec2 res, cell; uniform ivec2 grid; uniform int mode, len;
-uniform float flow, now, unit, size; uniform int leave; uniform vec2 mid;
+uniform float flow, now, unit, size, shine; uniform int leave; uniform vec2 mid;
 out vec3 col, under; out float al; flat out int glyph;
 ${SHARED}
 void main(){
@@ -910,7 +922,7 @@ void main(){
   vec4 s=vec4(0.); float dn=1., tn=0.;
   for(int i=0;i<4;i++){ vec4 a=texelFetch(tex,g*2+ivec2(i&1,i>>1),0); s+=vec4(a.rgb*a.a,a.a); if(a.a>0.){ dn=min(dn,a.b); tn=max(tn,a.g); } }
   if(s.a<.5){ gl_Position=vec4(3.); gl_PointSize=1.; return; }
-  s.rgb/=s.a; const bool fresh=${!!FIG.tints};   // алый и снег есть только у новогодних
+  s.rgb/=s.a; const bool fresh=${!!tints};   // алый и снег есть только у новогодних
   float shadow=0.;
   if(mode==0) for(int i=0;i<8;i++){                       // тень там, где лепесток перекрыт соседним
     ivec2 k=ivec2(i%2==0?2:4,0); int m=i/2; k=m==0?k:m==1?-k:m==2?k.yx:-k.yx;
@@ -935,12 +947,12 @@ void main(){
     s.r+=.13*sin(now*1.7-x*9.);
   }
   float v=s.r*(1.-min(shadow,.72));
-  if(mode==1) tn=0.;
   float k=clamp(.5+(x-.5)*(mode==1?1.:1.05)+(mode==1?0.:.42*(.5-(id.y+.5)/float(grid.y)))+.05*sin(now*.9+id.y*.06),0.,1.);
   vec3 own=tn<.35?vivid(ramp2(v,k),1.18)*(.86+.55*v):tn<.65?mix(vec3(.0,.2,.07),vec3(.42,1.,.42),v)*1.1:tn<(fresh?.8:.88)?mix(vec3(.3,.0,.04),vec3(1.,.42,.4),v)*1.1
     :tn<.9&&fresh?mix(vec3(.3,.0,.03),vec3(1.,.07,.16),min(v*1.45,1.))+vec3(.1,.6,.55)*smoothstep(.72,1.,v)
     :tn<.97&&fresh?mix(vec3(.16,.26,.62),vec3(1.,1.06,1.2),pow(min(v*1.2,1.),.8)):vec3(1.,.64,.16)*(.7+.6*v);
   col=own; under=tn<.35?mix(col*.34, dye(1,k)*(.14+.8*v), .64):own*(fresh&&tn>.9&&tn<.97?.7:.42);
+  under=mix(under,col,shine);
   al=a*min(s.a/3.,1.);
   glyph=int(mod(id.x+(float(grid.y)-id.y)*3., float(len)));
   pos+=off*unit;
@@ -977,17 +989,17 @@ void main(){ vec2 p=gl_PointCoord*2.-1.; float m;
 
 /* искры: разлетаются из точки, тормозят, падают и мерцают. У сердца половина искр сердечки */
 const SPARK_VS = `#version 300 es
-precision highp float; uniform vec2 res, from; uniform float age, unit, power, seed, wide; uniform highp int hearts; out vec3 col; out float al, rot; flat out int kind;
+precision highp float; uniform vec2 res, from; uniform float age, unit, power, seed, wide, big; uniform vec4 tint; uniform highp int hearts; out vec3 col; out float al, rot; flat out int kind;
 ${SHARED}
 void main(){
   float i=float(gl_VertexID), a=hash(vec2(i,seed))*6.2832, h=hash(vec2(i,seed+5.)), k=hash(vec2(i,seed+11.)), w=hash(vec2(i,seed+23.));
   float life=.9+1.1*k, t=age/life; if(t>=1.||age<0.){ gl_Position=vec4(3.); gl_PointSize=1.; al=0.; col=vec3(0.); rot=0.; kind=0; return; }
   float far=power*(.25+.75*sqrt(h))*(1.-exp(-3.4*age)); vec2 dir=vec2(cos(a),sin(a));
   vec2 p=from+(dir*wide*(.3+.7*w)+dir*far+vec2(sin(age*3.+i)*8.,-70.*age*age))*unit;
-  kind=hearts==1&&w>.5?1:0; rot=(h-.5)*1.4+sin(age*2.+i)*.3;
+  kind=tint.a>0.?2:hearts==1&&w>.5?1:0; rot=(h-.5)*1.4+sin(age*2.+i)*.3;
   al=smoothstep(0.,.06,t)*(1.-t)*(1.-t)*1.6*(kind==1?1.:.62+.38*sin(age*(14.+16.*h)+i));
-  col=mix(mix(dye(1,k),dye(2,w),.55),vec3(1.),kind==1?.08:.3*step(.6,h));
-  gl_Position=vec4(p/res*2.-1.,0.,1.); gl_PointSize=(kind==1?13.+13.*k:9.+17.*k*k)*unit*(1.-.35*t);
+  col=mix(mix(dye(1,k),dye(2,w),.55),vec3(1.),kind==1?.08:.3*step(.6,h)); col=mix(col,mix(tint.rgb*1.5,vec3(1.3),.5*step(.86,h)),tint.a);
+  gl_Position=vec4(p/res*2.-1.,0.,1.); gl_PointSize=(kind==1?13.+13.*k:9.+17.*k*k)*unit*(1.-.35*t)*big;
 }`;
 const SPARK_FS = `#version 300 es
 precision highp float; in vec3 col; in float al, rot; flat in int kind; out vec4 o;
@@ -995,7 +1007,7 @@ void main(){ vec2 p=gl_PointCoord*2.-1.;
   if(kind==1){ float c=cos(rot),s=sin(rot); p=mat2(c,s,-s,c)*p*1.5; p.y=-p.y+.25; float q=abs(p.x);
     float m=1.-smoothstep(0.,.14,length(vec2(p.x,p.y*1.05-sqrt(q)*.62))-.72); o=vec4(col*1.15,1.)*m*min(al,1.); return; }
   float d=length(p), star=exp(-abs(p.x)*13.)*exp(-abs(p.y)*2.6)+exp(-abs(p.y)*13.)*exp(-abs(p.x)*2.6);
-  vec3 c=(col*(exp(-d*d*9.)*.9+star*.55)+vec3(1.)*exp(-d*d*46.))*(1.-smoothstep(.8,1.,d))*al;
+  vec3 c=(col*(exp(-d*d*9.)*.9+star*.55)+vec3(kind==2?.3:1.)*exp(-d*d*46.))*(1.-smoothstep(.8,1.,d))*al;
   o=vec4(c,0.);
 }`;
 
@@ -1020,20 +1032,23 @@ function texture(filter) {
 
 let P, S = {}, letters = [...CONFIG.word.replace(/\s+/g,' ')];
 function setup() {
-  P = { petal:program(GL_HEAD+FIG.vs+GL_TAIL,FIG_FS(FIG.fs)), back:program(BACK_VS,BACK_FS), cell:program(CELL_VS,CELL_FS), leaf:program(LEAF_VS,LEAF_FS), spark:program(SPARK_VS,SPARK_FS) };
+  P = { petal:program(GL_HEAD+FIG.vs+GL_TAIL,FIG_FS(FIG.fs)), back:program(BACK_VS,BACK_FS), cell:program(CELL_VS(FIG.tints),CELL_FS), leaf:program(LEAF_VS,LEAF_FS), spark:program(SPARK_VS,SPARK_FS) };
+  if (OPENS) { P.box=program(GL_HEAD+FIGURES.gift.vs+GL_TAIL,FIG_FS(FIGURES.gift.fs)); P.boxCell=program(CELL_VS(true),CELL_FS); }
   /* сетка одного лепестка */
   const NU=30, NV=22, verts=[], idx=[];
   for (let i=0;i<=NU;i++) for (let j=0;j<=NV;j++) verts.push(i/NU, j/NV*2-1);
   for (let i=0;i<NU;i++) for (let j=0;j<NV;j++) { const a=i*(NV+1)+j, b=a+NV+1; idx.push(a,b,a+1,a+1,b,b+1); }
-  const pet=FIG.parts();
-  S.count=idx.length; S.petals=pet.length/4;
-  S.vao=gl.createVertexArray(); gl.bindVertexArray(S.vao);
+  const mesh=pet=>{
+  S.count=idx.length;
+  const vao=gl.createVertexArray(); gl.bindVertexArray(vao);
   gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(verts),gl.STATIC_DRAW);
   gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0,2,gl.FLOAT,false,0,0);
   gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(pet),gl.STATIC_DRAW);
   gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1,4,gl.FLOAT,false,0,0); gl.vertexAttribDivisor(1,1);
   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,gl.createBuffer()); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,new Uint16Array(idx),gl.STATIC_DRAW);
-  gl.bindVertexArray(null); S.empty=gl.createVertexArray();
+  gl.bindVertexArray(null); return [vao,pet.length/4]; };
+  [S.vao,S.petals]=mesh(FIG.parts()); if (OPENS) { [S.boxVao,S.boxParts]=mesh(FIGURES.gift.parts()); S.big=[0,1,2].map(()=>({ tex:texture(gl.LINEAR), key:'' })); }
+  S.empty=gl.createVertexArray();
   S.scene=texture(gl.LINEAR_MIPMAP_LINEAR); S.name=texture(gl.LINEAR); S.font=texture(gl.LINEAR);
   S.fbo=gl.createFramebuffer(); S.depth=gl.createRenderbuffer();
   resize();
@@ -1049,7 +1064,7 @@ function resize() {
   gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,S.scene,0);
   gl.framebufferRenderbuffer(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.RENDERBUFFER,S.depth);
   gl.bindFramebuffer(gl.FRAMEBUFFER,null);
-  drawFont(); drawName();
+  drawFont(); drawName(); if (OPENS) for (const b of S.big) b.key='';
 }
 /* атлас: каждая буква слова в своей клетке */
 function drawFont() {
@@ -1086,12 +1101,14 @@ const colors=u=>{ gl.uniform3fv(u.pal,palette); gl.uniform3fv(u.pal2,palette2); 
 const SHOTS = [[1.2,.5,0,46,130,30],[2.6,.5,0,54,170,60],[4.4,.5,0,60,190,90],[TIME.dissolve+.05,.5,0,190,330,70],[TIME.name+.75,.5,0,120,230,60],
   [TIME.message+.7,.2,.8,70,120,2],[TIME.message+1.3,.82,.84,70,120,2],[TIME.message+2.1,.5,.87,80,130,2]];
 const taps=[];
+const NONE=[0,0,0,0];
 function sparks(t) {
   gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA); gl.useProgram(P.spark.p); const u=P.spark.u; colors(u);
   gl.uniform2f(u.res,S.w,S.h); gl.uniform1f(u.unit,S.unit); gl.uniform1i(u.hearts,FIG.leaf===1?1:0);
-  const one=(age,x,y,n,power,wide,seed)=>{ if (age<0||age>2) return; gl.uniform2f(u.from,x,y); gl.uniform1f(u.age,age); gl.uniform1f(u.power,power); gl.uniform1f(u.wide,wide); gl.uniform1f(u.seed,seed); gl.drawArrays(gl.POINTS,0,n); };
-  SHOTS.forEach(([s,x,y,n,p,w],i)=>one(t-s,x*S.w,y?y*S.h:S.midY,n,p,w,i*7+3));
-  const after=t-TIME.message-4.4; if (after>0) { const k=Math.floor(after/2.6), x=(k*.618+.2)%1; one(after-k*2.6,(.14+.72*x)*S.w,(.76+.12*((k*.37)%1))*S.h,56,105,2,k%50+90); }   // тихий салют, пока смотрят
+  const one=(age,x,y,n,power,wide,seed,tint=NONE,big=1)=>{ if (age<0||age>2) return; gl.uniform4f(u.tint,...tint); gl.uniform1f(u.big,big); gl.uniform2f(u.from,x,y); gl.uniform1f(u.age,age); gl.uniform1f(u.power,power); gl.uniform1f(u.wide,wide); gl.uniform1f(u.seed,seed); gl.drawArrays(gl.POINTS,0,n); };
+  if (OPENS) salute(one,t);
+  if (t>=0) SHOTS.forEach(([s,x,y,n,p,w],i)=>one(t-s,x*S.w,y?y*S.h:S.midY,n,p,w,i*7+3));
+  const after=t-TIME.message-4.4; if (after>0&&(show<0||show>30)) { const k=Math.floor(after/2.6), x=(k*.618+.2)%1; one(after-k*2.6,(.14+.72*x)*S.w,(.76+.12*((k*.37)%1))*S.h,56,105,2,k%50+90); }   // тихий салют, пока смотрят
   for (let i=taps.length-1;i>=0;i--) { const e=taps[i], age=(performance.now()-e.at)/1000; if (age>2) taps.splice(i,1); else one(age,e.x*S.w,e.y*S.h,44,120,4,e.seed); }
 }
 const smooth=(a,b,x)=>{ x=Math.min(1,Math.max(0,(x-a)/(b-a))); return x*x*(3-2*x); };
@@ -1118,7 +1135,7 @@ function draw(t) {
   gl.uniform1i(u.leaf,FIG.leaf); gl.drawArrays(gl.POINTS,0,Math.round([11,12,60,26][FIG.leaf]*smooth(0,2.5,t)));
   /* проход 3: на каждую клетку ставим букву */
   gl.useProgram(P.cell.p); u=P.cell.u; colors(u); gl.uniform2f(u.res,S.w,S.h); gl.uniform2f(u.cell,S.cw,S.ch); gl.uniform2i(u.grid,S.cols,S.rows);
-  gl.uniform1i(u.len,letters.length); gl.uniform1f(u.now,t); gl.uniform1f(u.unit,S.unit); gl.uniform1f(u.size,S.ch*1.28); gl.uniform1i(u.leave,FIG.exit); gl.uniform2f(u.mid,S.w/2,S.midY); gl.uniform1i(u.tex,0); gl.uniform1i(u.font,1);
+  gl.uniform1i(u.len,letters.length); gl.uniform1f(u.now,t); gl.uniform1f(u.unit,S.unit); gl.uniform1f(u.size,S.ch*1.28); gl.uniform1f(u.shine,0); gl.uniform1i(u.leave,FIG.exit); gl.uniform2f(u.mid,S.w/2,S.midY); gl.uniform1i(u.tex,0); gl.uniform1i(u.font,1);
   gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D,S.font); gl.activeTexture(gl.TEXTURE0);
   if (gone<1) { gl.uniform1i(u.mode,0); gl.uniform1f(u.flow,t-TIME.dissolve); gl.uniform1f(u.fill,.95*(1-smooth(0,.8,t-TIME.dissolve))); gl.drawArrays(gl.POINTS,0,S.cols*S.rows); }
   if (t>TIME.name) { const n=S.nameGrid; gl.bindTexture(gl.TEXTURE_2D,S.name); gl.uniform2f(u.cell,n.cw,n.ch); gl.uniform2i(u.grid,n.cols,n.rows); gl.uniform1f(u.size,n.ch*1.28); gl.uniform1i(u.mode,1); gl.uniform1f(u.flow,t-TIME.name); gl.uniform1f(u.fill,.8*named); gl.drawArrays(gl.POINTS,0,n.cols*n.rows); }
@@ -1133,21 +1150,138 @@ function script(t) {
   $('code').classList.toggle('off',t>TIME.message-.3);
   $('again').classList.toggle('on',t>TIME.again+CONFIG.message.length/SPEAK); $('more').classList.toggle('on',t>TIME.again+CONFIG.message.length/SPEAK+.8); runCode(t);
 }
+/* ============ 6. ТАЙМЕР: закрытая коробка и отсчёт, последние 10 секунд, салют, потом сам подарок ============ */
+let stage=OPENS?'wait':'gift', act=0, show=-1;     // act: секунды внутри сцены, show: секунды от начала салюта
+let ahead=0, checked=!OPENS||CONFIG.sample||!/^http/.test(location.protocol), tick=-1, boom=-1;
+const DEMO=[4.6,5];                                 // образец: сколько секунд показать ожидание и с какой цифры считать
+const FINALE=5.6;
+const left=()=>CONFIG.sample ? DEMO[0]+DEMO[1]-act : (OPENS-Date.now()-ahead)/1000;
+/* сверяемся с часами сервера: переведёшь время на телефоне, раньше не откроется */
+function askTime() {
+  const from=Date.now(), ctl=new AbortController(), stop=setTimeout(()=>ctl.abort(),4000);
+  fetch(location.pathname+'?clock='+from,{ method:'HEAD', cache:'no-store', signal:ctl.signal }).then(r=>{ const d=Date.parse(r.headers.get('date'));
+    if (d) { const off=d+500-(from+Date.now())/2; ahead=Math.abs(off)>4000?off:0; } }).catch(()=>{}).finally(()=>{ clearTimeout(stop); checked=true; });
+}
+if (!checked) { askTime(); document.addEventListener('visibilitychange',()=>{ if (!document.hidden&&stage==='wait') askTime(); }); }
+
+const EARLY=['ещё рано, потерпи','не подглядывай, я всё вижу','осторожно, внутри хрупкое','трясти можно, открыть нельзя','почти, но нет','терпение, оно того стоит'];
+let poke=-9, pokes=0, awake=null;
+const knock=()=>{ poke=act; $('wait').lastChild.textContent=EARLY[pokes++%EARLY.length]; thud('medium'); };
+const stayOn=()=>{ if (awake||!navigator.wakeLock) return; awake=1; navigator.wakeLock.request('screen').then(l=>l.addEventListener('release',()=>{ awake=null; })).catch(()=>{}); };   // под самый конец экран не гаснет
+const caret=on=>{ $('title').nextElementSibling.style.visibility=on?'':'hidden'; };
+const two=n=>String(n).padStart(2,'0');
+const many=(n,a,b,c)=>n%10===1&&n%100!==11?a:n%10>1&&n%10<5&&(n%100<12||n%100>14)?b:c;
+/* крупные цифры и слова из тех же букв. rows: [текст, размер шрифта, высота центра от верха экрана] */
+function bigText(slot, rows, gold) {
+  const key=JSON.stringify([rows,gold]); if (slot.key===key) return slot; slot.key=key;
+  const small=Math.min(...rows.map(r=>r[1])), cw=Math.max(2.1*S.dpr,Math.min(S.cw,small*.036)), ch=cw*1.42, W=2*Math.ceil(S.w/cw), H=2*Math.ceil(S.h/ch);
+  const c=S.sheet||(S.sheet=document.createElement('canvas')); c.width=W; c.height=H; const g=c.getContext('2d',{willReadFrequently:true});
+  Object.assign(slot,{ cw,ch,cols:W/2,rows:H/2 }); g.fillStyle='#fff'; g.textAlign='center'; g.textBaseline='middle';
+  const low=H/2*ch-S.h, out=new Uint8Array(W*H*4);
+  for (const [text,size,y] of rows) {
+    g.setTransform(2/cw,0,0,2/ch,0,0); g.clearRect(0,0,S.w+cw,H*ch); g.font=`800 ${size}px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif`;
+    if (/^[\d:]+$/.test(text)) { const wide=l=>l===':'?size*.3:size*.6; let x=S.w/2-[...text].reduce((a,l)=>a+wide(l),0)/2; for (const l of text) { g.fillText(l,x+wide(l)/2,y+low-(l===':'?size*.06:0)); x+=wide(l); } }
+    else g.fillText(text,S.w/2,y+low);
+    const d=g.getImageData(0,0,W,H).data, top=y+low-size*.36, a=Math.max(0,Math.floor((top-size*.3)*2/ch)), b=Math.min(H,Math.ceil((top+size*1.1)*2/ch));
+    for (let j=a;j<b;j++) for (let i=0;i<W;i++) if (d[(j*W+i)*4+3]>110) { const o=((H-1-j)*W+i)*4; out[o]=255*(.97-.34*Math.min(1,Math.max(0,(j*ch/2-top)/(size*.72)))); out[o+1]=gold?255:0; out[o+2]=128; out[o+3]=255; }
+  }
+  gl.bindTexture(gl.TEXTURE_2D,slot.tex); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false); gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,W,H,0,gl.RGBA,gl.UNSIGNED_BYTE,out);
+  return slot;
+}
+/* рисует слой букв: mode 1 слетается, mode 0 разлетается */
+function layer(prog, tex, n, mode, flow, fill, leave, t, midY, shine=.5) {
+  gl.useProgram(prog.p); const u=prog.u; colors(u); gl.uniform2f(u.res,S.w,S.h); gl.uniform2f(u.cell,n.cw,n.ch); gl.uniform2i(u.grid,n.cols,n.rows);
+  gl.uniform1i(u.len,letters.length); gl.uniform1f(u.now,t); gl.uniform1f(u.unit,S.unit); gl.uniform1f(u.shine,shine); gl.uniform1f(u.size,n.ch*1.28); gl.uniform1i(u.leave,leave); gl.uniform2f(u.mid,S.w/2,midY); gl.uniform1i(u.tex,0); gl.uniform1i(u.font,1);
+  gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D,S.font); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D,tex);
+  gl.uniform1i(u.mode,mode); gl.uniform1f(u.flow,flow); gl.uniform1f(u.fill,fill); gl.drawArrays(gl.POINTS,0,n.cols*n.rows);
+}
+const COLORS=[[1,.74,.2],[1,.98,.9],[1,.2,.3],[.25,1,.5],[.3,.6,1],[.78,.35,1],[1,.4,.75],[.2,.95,.95]];
+const luck=(k,n)=>{ const v=Math.sin(k*127.1+n*311.7)*43758.5453; return v-Math.floor(v); };
+/* большой салют: первый залп на весь экран, потом один за другим, дальше реже и по краям, чтобы не закрывать подарок */
+const SALUTE=(()=>{ const list=[[0,.5,.61,1.5,0],[.12,.22,.76,1.1,2],[.2,.79,.78,1.1,4],[.34,.25,.4,1,5],[.42,.77,.42,1,3]];
+  for (let k=0,t=.95;t<34;k++) { const early=t<FINALE-.4, x=early?.12+.76*((k*.618+.3)%1):(k%2?.08+.14*luck(k,1):.78+.14*luck(k,1)), y=early?(k%3===2?.3+.14*luck(k,2):.72+.2*luck(k,2)):.76+.18*luck(k,2);
+    list.push([t,x,y,early?.8+.45*luck(k,3):.45+.2*luck(k,3),Math.floor(luck(k,4)*8)]); t+=early?.3+.16*luck(k,5):t<20?.95+.5*luck(k,5):1.9; } return list; })();
+function salute(one, t) {
+  if (show<0) return;
+  SALUTE.forEach(([at,x,y,size,c],k)=>{ const age=show-at, tint=[...COLORS[c],1], tint2=[...COLORS[(c+1+k%3)%8],1];
+    if (age<-.75||age>3) return;
+    if (age<0&&k>4) { const q=1+age/.75, up=1-(1-q)*(1-q); one(.22,(x+(.5-x)*.12*(1-q))*S.w,y*up*S.h,14,16,2,k*3+Math.floor(q*30),[1,.86,.55,.9],.7); return; }     // ракета летит вверх
+    for (let q=0;q<4;q++) { const z=age-q*.035, w=1-q*.2; if (z<0) break;
+      one(z/1.35,x*S.w,y*S.h,Math.round(110*size),330*size,4,k*13+5,tint,1.2*w); if (k%3!==1) one(z/1.15,x*S.w,y*S.h,Math.round(50*size),175*size,2,k*13+9,tint2,w); }
+ });
+}
+function sky(t, glow, wave) {
+  gl.bindFramebuffer(gl.FRAMEBUFFER,null); gl.viewport(0,0,S.w,S.h); gl.bindVertexArray(S.empty); gl.disable(gl.BLEND); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D,S.scene);
+  gl.useProgram(P.back.p); let u=P.back.u; colors(u); gl.uniform2f(u.res,S.w,S.h); gl.uniform2f(u.mid,S.w/2,S.midY); gl.uniform1f(u.radius,S.R);
+  gl.uniform1f(u.glow,glow); gl.uniform1f(u.body,1); gl.uniform1f(u.wave,wave); gl.drawArrays(gl.TRIANGLES,0,3);
+  gl.enable(gl.BLEND); gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
+  const kind=NEW_YEAR?2:FIG.leaf; gl.useProgram(P.leaf.p); u=P.leaf.u; colors(u); gl.uniform2f(u.res,S.w,S.h); gl.uniform1f(u.now,t+20); gl.uniform1f(u.unit,S.dpr);
+  gl.uniform1i(u.leaf,kind); gl.drawArrays(gl.POINTS,0,[11,12,60,26][kind]);
+}
+function drawBox(t, size, shake) {
+  gl.bindFramebuffer(gl.FRAMEBUFFER,S.fbo); gl.viewport(0,0,S.cols*2,S.rows*2); gl.clearColor(0,0,0,0); gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+  if (size>.01) { const b=FIGURES.gift, gw=S.cols*S.cw, gh=S.rows*S.ch, u=P.box.u, beat=(t%1), since=t-poke, hit=shake*Math.exp(-beat*5)+(since<2?1.6*Math.exp(-since*3.2)*Math.cos(since*9):0);
+    gl.enable(gl.DEPTH_TEST); gl.disable(gl.BLEND); gl.useProgram(P.box.p); gl.uniform1f(u.T,Math.min(2.8,t*1.5+.2)); gl.uniform1f(u.bye,99);
+    gl.uniform1f(u.yaw,.55+.3*Math.sin(t*.6)+spin+hit*.16*Math.sin(beat*38)); gl.uniform1f(u.pitch,b.pitch+b.nod*Math.sin(t*.5)+tilt+hit*.05*Math.sin(beat*31));
+    gl.uniform2f(u.scale,S.R*1.85*size/gw,S.R*1.85*size/gh); gl.uniform2f(u.center,S.w/gw-1,(S.midY+S.R*.09*hit*Math.abs(Math.sin(beat*16)))*2/gh-1);
+    gl.bindVertexArray(S.boxVao); gl.drawElementsInstanced(gl.TRIANGLES,S.count,gl.UNSIGNED_SHORT,0,S.boxParts); gl.disable(gl.DEPTH_TEST); }
+  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D,S.scene); gl.generateMipmap(gl.TEXTURE_2D);
+}
+const MONTHS=['января','февраля','марта','апреля','мая','июня','июля','августа','сентября','октября','ноября','декабря'];
+const WHEN=!OPENS?'':NEW_YEAR?'Откроется в новогоднюю ночь,\nровно в 00:00':`Откроется ${OPENS.getDate()} ${MONTHS[OPENS.getMonth()]} в ${two(OPENS.getHours())}:${two(OPENS.getMinutes())}`;
+const wide=(text,most)=>Math.min(most,S.w*.9/(text.length*.62));
+function late(t) {
+  if (stage==='wait') {
+    let l=left(); if (!checked) l=Math.max(l,10.99); if (l<=0) { stage='finale'; act=0; show=0; $('wait').classList.remove('on'); thud('heavy'); t=0; }
+    else { waiting(t,l); return; }
+  }
+  /* салют и огромное слово */
+  show=act; const word=NEW_YEAR?String(OPENS.getFullYear()):'УРА!', size=Math.min(NEW_YEAR?S.w*.92/2.5:S.w*.88/2.7,S.R*1.6), under=NEW_YEAR?'С Новым годом!':'Пора открывать!', n=bigText(S.big[0],[[word,size,S.h-S.midY-size*.12],[under,Math.min(S.w*.86/8.9,S.R*.36),S.h-S.midY+size*.62]],true);
+  drawBox(t,0,0); sky(t,.4+SALUTE.reduce((g,[at,,,size])=>g+(t>at?.6*size*Math.exp(-(t-at)*4.5):0),0),t*.8);
+  if (t<FINALE-1.5) layer(P.cell,n.tex,n,1,t*3+.35,.85*smooth(.05,.5,t),1,t,S.midY); else layer(P.cell,n.tex,n,0,(t-FINALE+1.5)*1.25,.85*(1-smooth(0,.7,t-FINALE+1.5)),1,t,S.midY);
+  sparks(-1); $('flash').style.opacity=Math.max(0,1.05*Math.exp(-t*3.4)-.05);
+  $('wait').classList.remove('on'); $('title').textContent=''; caret(false); $('message').textContent=''; $('code').classList.add('off'); $('again').classList.remove('on'); $('more').classList.remove('on');
+  const beat=[0,.2,.42,.95,1.7,2.4,3.1].filter(x=>x<=t).length; if (beat!==boom) { boom=beat; if (t<4) thud(beat<4?'heavy':'medium'); }
+  if (t>=FINALE) { stage='gift'; clock=0; felt=0; hurry=false; boom=-1; $('flash').style.opacity=0; caret(true); }
+}
+function waiting(t, l) {
+  const from=CONFIG.sample?DEMO[1]:10, last10=l<=from, s=Math.ceil(l), f=s-l, real=CONFIG.sample?Math.max(0,(OPENS-Date.now())/1000):l, all=Math.ceil(real-1e-6);
+  if (l<120) stayOn();
+  const box=smooth(from-.1,from+.5,l), near=l<60?1:.45;
+  drawBox(t,box,near*(l<from+.6?0:1)); sky(t,.12+.88*smooth(.1,2.2,t),last10?f*.9:-1);
+  layer(P.boxCell,S.scene,S,0,-9,.95,2,t,S.midY,.25);
+  const day=Math.floor(all/86400), time=[Math.floor(all/3600)%24,Math.floor(all/60)%60,all%60].map(two).join(':'), base=S.h-S.midY, big=Math.min(S.w*.86/4.2,S.R*.6,S.h*.086);
+  const y1=base+S.R*1.16, y2=day?y1+big*.98:base+S.R*1.3;
+  if (!last10) { const n=bigText(S.big[0],[...(day?[[`${day} ${many(day,'день','дня','дней')}`,big*.62,y1]]:[]),[time,big,y2]],false); layer(P.cell,n.tex,n,1,t*1.6-.3,.85*smooth(.6,1.8,t),0,t,S.h-y2); }
+  else {                                              // 10, 9, 8... каждая цифра слетается, держится и взрывается
+    const show2=(k,slot)=>bigText(slot,[[String(k),Math.min(S.R*2.1,S.w*(k>9?.62:.8)),base]],k<4), n=show2(s,S.big[s%2]);
+    if (s<from&&f<.62) { const o=show2(s+1,S.big[(s+1)%2]); layer(P.cell,o.tex,o,0,.45+f*2.2,0,1,t,S.midY); }
+    if (f<.8) layer(P.cell,n.tex,n,1,.55+f*6.5,.85*smooth(.05,.3,f),1,t,S.midY); else layer(P.cell,n.tex,n,0,(f-.8)*2.2,.85*(1-smooth(.8,1,f)),1,t,S.midY);
+  }
+  const w=$('wait'); w.classList.toggle('on',t>.9&&!last10); w.style.top=(y2+big*.68)/S.dpr+'px';
+  if (!w.dataset.on) { w.dataset.on=1; w.firstChild.textContent=WHEN; w.lastChild.textContent=CONFIG.sample?'это пример, сейчас покажу, что будет в этот момент':'зайди сюда в это время, дальше всё случится само'; }
+  type($('title'),CONFIG.title,t-.2,9); $('code').classList.add('off');
+  if (last10&&s!==tick) { tick=s; thud(s<4?'heavy':'medium'); }
+  sparks(-1);
+}
 let last=0, drag=null, felt=0, slow=0, hurry=false;
 const pace=t=>t<TIME.dissolve?(hurry?4.2:PACE):1;
 function frame(ms) {
-  const real=(ms-last)/1000||0; last=ms; clock+=Math.min(.1,real)*pace(clock);
+  const real=(ms-last)/1000||0; last=ms; if (stage==='gift') clock+=Math.min(.1,real)*pace(clock); if (stage==='gift'&&show>=0) show+=Math.min(.1,real);
+  if (OPENS && stage!=='gift') real>.5||(act+=real);
   if (real<.25 && frameNo>10) slow=slow*.93+real*.07;
   if (slow>.036 && S.dpr>1) { quality=Math.max(1,S.dpr*.7); slow=0; frameNo=0; resize(); }
   if (!drag) { spinV*=.95; spin+=spinV; tilt*=.96; }
+  if (stage!=='gift') { late(act); frameNo++; requestAnimationFrame(frame); return; }
   if (felt===0&&clock>TIME.bloom) { felt=1; buzz(); } if (felt===1&&clock>TIME.dissolve) { felt=2; buzz(); }
   draw(clock); script(clock); frameNo++; requestAnimationFrame(frame);
 }
 canvas.addEventListener('pointerdown',e=>{ drag={x:e.clientX,y:e.clientY,moved:0}; if (taps.length<6) taps.push({x:e.clientX/innerWidth,y:1-e.clientY/innerHeight,at:performance.now(),seed:Math.random()*60+200}); canvas.setPointerCapture(e.pointerId); });
 canvas.addEventListener('pointermove',e=>{ if (!drag) return; const dx=e.clientX-drag.x, dy=e.clientY-drag.y; drag.x=e.clientX; drag.y=e.clientY; drag.moved+=Math.abs(dx)+Math.abs(dy); spinV=dx*.01; spin+=spinV; tilt=Math.max(-.6,Math.min(.5,tilt+dy*.006)); });
 const drop=()=>{ if (drag&&drag.moved<8) {
-    if (clock>TIME.again+CONFIG.message.length/SPEAK) { clock=0; felt=0; spin=0; hurry=false; }   // ещё раз
-    else if (clock>.6&&clock<TIME.dissolve) hurry=true;                                            // не терпится: раскрывается сразу
+    if (stage==='wait') { if (left()>10.5) knock(); }
+    else if (clock>TIME.again+CONFIG.message.length/SPEAK) { clock=0; felt=0; spin=0; hurry=false; if (OPENS) { stage='finale'; act=0; show=0; } }   // ещё раз
+    else if (stage==='gift'&&clock>.6&&clock<TIME.dissolve) hurry=true;                                            // не терпится: раскрывается сразу
   } drag=null; };
 canvas.addEventListener('pointerup',drop); canvas.addEventListener('pointercancel',()=>{ drag=null; });
 
@@ -1155,7 +1289,7 @@ if (gl) {
   setup(); let wait; addEventListener('resize',()=>{ clearTimeout(wait); wait=setTimeout(resize,120); });
   canvas.addEventListener('webglcontextlost',e=>e.preventDefault()); canvas.addEventListener('webglcontextrestored',setup);
   requestAnimationFrame(frame);
-} else { $('title').textContent=CONFIG.title; $('message').textContent=[CONFIG.name,CONFIG.message].filter(Boolean).join(', '); $('code').classList.add('off'); }
+} else { $('title').textContent=CONFIG.title; $('message').textContent=OPENS&&!CONFIG.sample&&Date.now()<OPENS?WHEN:[CONFIG.name,CONFIG.message].filter(Boolean).join(', '); $('code').classList.add('off'); }
 </script>
 </body>
 </html>
